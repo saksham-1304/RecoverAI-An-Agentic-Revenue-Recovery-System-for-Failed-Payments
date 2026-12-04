@@ -1,0 +1,33 @@
+# Local environment and secrets
+.venv/
+venv/
+env/
+.env
+!.env.example
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Generated demo state
+*.db
+*.sqlite
+*.sqlite3
+recovery_model.joblib
+
+#report folder
+capstone_report/
+
+application_answers.md
+pitch_script.md
+
+# Local tooling and OS files
+.idea/
+.vscode/
+*.log
+.DS_Store
+Thumbs.db
