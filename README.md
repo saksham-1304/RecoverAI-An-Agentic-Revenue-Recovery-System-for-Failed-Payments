@@ -15,7 +15,8 @@ When a payment fails, RecoverAI:
 3. Validates the proposal with deterministic policy checks.
 4. Executes only an authorized action through a local simulator; no external payment service is contacted.
 5. Records diagnosis, planning, policy, execution, and failure events in an audit trail.
-6. Measures the model on a held-out synthetic batch rather than relying only on hand-picked examples.
+6. Benchmarks six models with training-only cross-validation and a separate validation threshold-selection split.
+7. Compares four policies using action-specific, seeded synthetic potential outcomes and stated cost assumptions.
 
 The planner never has direct financial authority. The policy engine controls whether a proposed action can execute.
 
@@ -31,13 +32,13 @@ From the repository root:
 if (-not (Test-Path .venv\Scripts\python.exe)) { py -3 -m venv .venv }
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-.venv\Scripts\python.exe -m app.seed
 .venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000).
+The app initializes its demo data on first startup if the model artifact is missing. Do not run `app.seed` on every launch; it resets demo records.
 
-The same flow is available through `run_windows.bat`. The server binds to localhost by default.
+For a one-click Windows start, double-click `run_windows.bat` from File Explorer. It creates the virtual environment if needed, installs dependencies only if imports are missing, preserves existing demo data, starts the server in a separate console, waits for its health endpoint, and opens the dashboard. Keep the **RecoverAI server** console open while demonstrating; close that console to stop the server. If it is already running, the launcher opens the existing dashboard instead of starting a second server. The server binds to localhost by default.
 
 ## Quick Start: macOS/Linux
 
@@ -50,7 +51,7 @@ python -m app.seed
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-The included `run.sh` provides the equivalent launcher.
+The included `run.sh` provides the equivalent launcher and does not reseed existing demo data.
 
 ## Docker
 
@@ -63,37 +64,43 @@ Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Docker reads environment va
 ## Demo Walkthrough
 
 1. Click **Reset demo** to regenerate 1,000 synthetic failed-payment events and the recovery model.
-2. Click **Run evaluation** and show the held-out metrics.
-3. Select `txn_00951` and click **Analyze & Recover** to demonstrate an approved retry.
-4. Select `txn_01000` and click **Analyze & Recover** to demonstrate the amount-limit and human-approval block.
-5. Reset, select `txn_00951`, and click **Simulate Tool Failure** to demonstrate a recorded simulator timeout.
+2. Select **1,000 rows · quick** for a short live run or leave **10,000 rows · full** selected for the principal experiment; click **Run evaluation**.
+3. Select a visible case that passes policy and click **Analyze & Recover** to demonstrate a simulated action.
+4. Select a high-value case and click **Analyze & Recover** to demonstrate the amount-limit and approval block.
+5. Select a policy-eligible case and click **Simulate Tool Failure** to demonstrate a recorded simulator timeout.
 6. Finish on the **Audit trail** and show the full decision chain.
 
-The capstone video guide and timed narration are in [pitch_script.md](pitch_script.md). Follow the official IIT Guwahati title-slide, face-visible, identity-introduction, and thumbnail requirements supplied for the course.
+The capstone video guide is in [pitch_script.md](pitch_script.md). Slide order and per-slide narration are in [slides/presentation_script.md](slides/presentation_script.md). Use the official IIT Guwahati title-slide asset if required by the course; the generated deck is not a substitute.
 
-## Verified Evaluation Snapshot
+## Data Science Experiments
 
-Each evaluation uses 1,000 generated rows, a stratified 75/25 split, 750 training rows, and 250 test rows. Model-selection experiments used generator seed 42; the reported evaluation reserves fresh generator seeds 101–105, each with split seed 17.
+The demo queue contains 1,000 generated records. The reproducible experiment runner defaults to 10,000 rows per seed (use `--rows 20000` for a larger run). Each generated batch is separated into 60% training, 20% validation, and 20% final test with stratification. Five-fold cross-validation is restricted to training data; a validation-only threshold search uses a stated abstract error-cost ratio; the final test is not used to fit models or select thresholds. The five 10,000-row seeds and a separate seed-106 chronological split are synthetic experiments, not independent merchant populations or real drift.
 
-| Primary seed-101 logistic regression | Result |
-| --- | ---: |
-| ROC-AUC | 0.7793 |
-| Precision at threshold 0.5 | 0.7937 |
-| Recall at threshold 0.5 | 0.9415 |
-| F1 at threshold 0.5 | 0.8613 |
-| Brier score (lower is better) | 0.1513 |
-| Confusion matrix (TN, FP, FN, TP) | (16, 46, 11, 177) |
-| Class-weighted model F1 / Brier | 0.7220 / 0.2053 |
+The benchmark compares logistic regression, a decision tree, random forest, scikit-learn gradient boosting, XGBoost, and a training-prior dummy classifier. It reports ROC-AUC, average precision, precision, recall, F1, Brier score, five-fold mean and sample SD, fit time, and inference time. The deployed demo retains logistic regression for its transparent local explanation; test scores alone do not automatically select a model.
 
-| Five-batch mean ± sample standard deviation | Unweighted logistic | Class-weighted logistic | Training-prior baseline |
-| --- | ---: | ---: | ---: |
-| ROC-AUC | 0.7739 ± 0.0180 | 0.7721 ± 0.0191 | 0.5000 ± 0.0000 |
-| Precision | 0.7997 ± 0.0144 | 0.8746 ± 0.0190 | 0.7464 ± 0.0104 |
-| Recall | 0.9411 ± 0.0135 | 0.6816 ± 0.0525 | 1.0000 ± 0.0000 |
-| F1 | 0.8645 ± 0.0099 | 0.7648 ± 0.0301 | 0.8547 ± 0.0069 |
-| Brier score | 0.1536 ± 0.0067 | 0.1954 ± 0.0101 | 0.1892 ± 0.0050 |
+Further diagnostics include a reliability curve and expected calibration error, a precision-recall curve, fixed-threshold results, stratified bootstrap intervals, subgroup metrics by synthetic payment/gateway/merchant/failure categories, logistic coefficients, permutation importance, and local log-odds contributions. These are diagnostics on generated data—not fairness evidence, causal feature effects, or guarantees of calibration on real payments.
 
-On the primary batch, deterministic planning plus the policy engine authorizes 36 of 250 test cases and blocks 214: 14 retry and 22 payment-link proposals are allowed. The authorized rows total INR 178,186.68; INR 146,640.55 of that amount has a positive **synthetic** outcome label (0.8230 of eligible amount). The full test set totals INR 3,703,285.99. These are synthetic transaction and label summaries; the evaluation does not execute simulator actions, estimate real recovered funds, or measure causal uplift. The training-prior baseline predicts every test row positive because the training prevalence is 0.7533. The balanced model makes fewer positive predictions, trading recall for precision; use the results panel to discuss the trade-off. Run the evaluator before recording and state the on-screen values if they differ.
+The four policy strategies (no action, always retry, fixed rule, and RecoverAI) are compared using explicit action-specific synthetic outcome probabilities and shared seeded potential outcomes. The illustrative simulator also states assumed per-action costs and reports simulated/expected value and action counts. These results test the simulator's assumptions only; they are not real recovered money, observed operational costs, or causal uplift. The interactive dashboard's local execution simulator remains separate and never contacts a payment provider.
+
+### Reference results from the 10,000-row run
+
+The seed-101 final test set contains 2,000 rows. At threshold 0.50, logistic regression produced ROC-AUC 0.7672, PR-AUC 0.8890, precision 0.8095, recall 0.9060, F1 0.8550, and Brier score 0.1589. Across five generated seeds, logistic ROC-AUC averaged 0.7754 ± 0.0160 and F1 0.8538 ± 0.0033 (mean ± sample SD).
+
+| Candidate | Test ROC-AUC | PR-AUC | F1 | Brier |
+| --- | ---: | ---: | ---: | ---: |
+| Logistic regression | 0.7672 | 0.8890 | 0.8550 | 0.1589 |
+| Decision tree | 0.7527 | 0.8749 | 0.8390 | 0.1707 |
+| Random forest | 0.8027 | 0.9099 | 0.8659 | 0.1496 |
+| Gradient boosting | 0.8081 | 0.9135 | 0.8593 | 0.1465 |
+| XGBoost | 0.8086 | 0.9125 | 0.8605 | 0.1470 |
+| Dummy prior | 0.5000 | 0.7340 | 0.8466 | 0.1952 |
+
+Validation selected threshold 0.375 using false-positive cost 1 and false-negative cost 2 abstract units; its test precision/recall/F1 were 0.7704/0.9666/0.8574. The 0.70 minimum-confidence policy rule is separate. Bootstrap intervals, subgroup and temporal summaries, and policy results are conditional on this generated process. The simulated policy's five-seed mean expected net difference versus no action was INR 444,761.60 ± 18,743.03 for RecoverAI on each 2,000-row test partition; this depends on hand-authored action probabilities and assumed costs, and is not measured uplift or actual revenue.
+
+The generator models repeated customer profiles, a gateway-conditioned transient-failure mix, temporal and transaction features, controlled label noise, and configurable sensitivity scenarios. Labels are sampled from a hand-authored synthetic rule; high scores therefore show learning within that rule and do not establish real-world predictive value.
+
+To create a JSON result file, run `.venv\Scripts\python.exe scripts\run_experiments.py --output results\evaluation.json` on Windows or `python scripts/run_experiments.py --output results/evaluation.json` on macOS/Linux. The default is 10,000 rows; pass `--rows 20000` to override, or omit `--output` to print JSON to stdout. The evaluation API defaults to 10,000 rows; its `rows` query parameter accepts 100–20,000, and the dashboard offers 1,000-row quick and 10,000-row full choices.
+
 
 ## Safety and Policy Controls
 
@@ -132,7 +139,7 @@ For optional LLM planning, add `OPENAI_API_KEY` and optionally `OPENAI_MODEL`. I
 | `POST` | `/api/recover/{id}` | Score, plan, authorize, and execute recovery |
 | `POST` | `/api/simulate-failure/{id}` | Exercise the controlled tool-failure path |
 | `GET` | `/api/metrics` | Read current demo metrics |
-| `POST` | `/api/evaluate` | Run held-out evaluation |
+| `POST` | `/api/evaluate?rows=10000` | Run full evaluation (1,000-row quick run also available) |
 | `POST` | `/api/reset` | Regenerate demo data and model |
 | `GET` | `/api/audit` | Read the audit trail |
 
@@ -144,11 +151,7 @@ Install the requirements, then run:
 python -m pytest -q
 ```
 
-The current 14-test suite covers policy boundaries, malformed/non-transient proposals, deterministic evaluation summaries, sequential and concurrent duplicate-action rejection, audit events, and simulator success/failure outcomes.
-
-## Capstone Report Package
-
-The draft report sources and submission checklist are in [capstone_report/README.txt](capstone_report/README.txt). The report is configured for standalone DA487, registration trimester 10, session 2025–2026. Complete the student identity, actual submission date, repository URL, and presentation video URL before submission. The official `neurips_2026.sty` and IIT Guwahati title-slide asset were not included in this repository; obtain and use the programme-supplied originals.
+The test suite covers generator reproducibility and sensitivity parameters, local model explanations, policy boundaries, malformed/non-transient proposals, evaluation benchmarks, sequential and concurrent duplicate-action rejection, audit events, and simulator success/failure outcomes.
 
 ## Repository Layout
 
@@ -160,11 +163,12 @@ app/
   planner.py         Deterministic planner and optional LLM planner
   policy.py          Deterministic authorization rules
   tools.py           Safe local payment-action simulator
-  evaluate.py        Held-out batch evaluation
+  evaluate.py        Leakage-aware model and validation experiments
+  simulation.py      Action-specific synthetic policy outcomes
   seed.py            Database and model initialization
   static/            Single-page dashboard
-tests/               Policy and simulator tests
-capstone_report/     LaTeX report, metadata, references, checklist
+scripts/             Evaluation runner 
+tests/               Generator, model, policy, and workflow tests
 architecture.svg     System architecture diagram
 ```
 
@@ -173,7 +177,8 @@ architecture.svg     System architecture diagram
 - The dataset and labels are synthetic; results do not represent real payment performance.
 - All payment-action execution is simulated. The application does not connect to a payment processor or move money.
 - The optional LLM proposes structured plans but does not receive financial authority.
-- The current test suite is intentionally focused on policy behavior; broader API and UI automation can be added for production hardening.
+- Bootstrap intervals and subgroup slices quantify limited synthetic variation; they do not replace independent data, causal design, or production monitoring.
+- No benchmark or policy result establishes actual payment recovery, customer behavior, or live business costs.
 
 ## Core Principle
 

@@ -19,15 +19,22 @@ __pycache__/
 *.sqlite3
 recovery_model.joblib
 
-#report folder
-capstone_report/
-
-application_answers.md
-pitch_script.md
-
 # Local tooling and OS files
 .idea/
 .vscode/
 *.log
 .DS_Store
 Thumbs.db
+
+capstone_report
+scripts/code_walkthrough.md
+scripts/live_demo_script.md
+
+slides
+
+application_answers.md
+pitch_script.md
+
+
+
+

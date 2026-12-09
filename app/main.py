@@ -2,11 +2,11 @@ import json
 from contextlib import asynccontextmanager
 from datetime import datetime,timezone
 from pathlib import Path
-from fastapi import FastAPI,HTTPException
+from fastapi import FastAPI,HTTPException,Query
 from fastapi.responses import FileResponse,JSONResponse
 from fastapi.staticfiles import StaticFiles
 from .db import init_db,connect
-from .model import load,predict
+from .model import load,predict,explain_prediction
 from .planner import plan
 from .policy import authorize
 from .tools import execute
@@ -17,7 +17,7 @@ def now(): return datetime.now(timezone.utc).isoformat()
 @asynccontextmanager
 async def lifespan(app):
     init_db()
-    if not (Path(__file__).resolve().parent.parent/"recovery_model.joblib").exists():
+    if load() is None:
         from .seed import main; main()
     yield
 
@@ -58,7 +58,8 @@ def recover(txid):
     if model is None:raise HTTPException(500,"Recovery model unavailable")
     p=predict(model,tx); audit(txid,"diagnosis","recovery_engine",{"probability":p,"failure_code":tx["failure_code"]})
     pl=plan(tx,p); audit(txid,"plan",pl.get("planner","agent"),pl); pol=authorize(tx,pl,p); audit(txid,"policy","policy_engine",pol)
-    if not pol["allowed"]:return {"transaction":tx,"probability":p,"plan":pl,"policy":pol,"execution":None}
+    explanation=explain_prediction(model,tx)
+    if not pol["allowed"]:return {"transaction":tx,"probability":p,"explanation":explanation,"plan":pl,"policy":pol,"execution":None}
     c=connect()
     claim=c.execute("UPDATE transactions SET status='recovery_pending' WHERE id=? AND status='failed'",(txid,))
     c.commit(); claimed=claim.rowcount==1; c.close()
@@ -80,7 +81,7 @@ def recover(txid):
     c.execute("UPDATE transactions SET retry_count=retry_count+?,status=?,recovered_amount=? WHERE id=? AND status='recovery_pending'",
               (retry_increment,status,action_value,txid))
     c.commit(); c.close()
-    return {"transaction":tx,"probability":p,"plan":pl,"policy":pol,"execution":result.as_dict()}
+    return {"transaction":tx,"probability":p,"explanation":explanation,"plan":pl,"policy":pol,"execution":result.as_dict()}
 
 @app.post("/api/simulate-failure/{txid}")
 def simulate_failure(txid):
@@ -105,7 +106,7 @@ def metrics():
     blocks=c.execute("SELECT COUNT(*) c FROM audit WHERE event_type='policy' AND payload_json LIKE '%blocked%'").fetchone()["c"]; c.close()
     return {"total":total,"failed":failed,"simulated_actions":actioned,"simulated_action_value":round(action_value,2),"policy_blocks":blocks}
 @app.post("/api/evaluate")
-def evaluate():return eval_run()
+def evaluate(rows:int=Query(default=10000,ge=100,le=20000)):return eval_run(n=rows)
 @app.post("/api/reset")
 def reset():
     from .seed import main; main(); return {"ok":True}
